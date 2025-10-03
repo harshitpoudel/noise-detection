@@ -1,0 +1,123 @@
+#define BLYNK_TEMPLATE_ID "TMPL5Cz55oFkt"
+#define BLYNK_TEMPLATE_NAME "Noise Sensor"
+#define BLYNK_AUTH_TOKEN "YOUR_BLYNK_AUTH_TOKEN"  // Replace with your actual Blynk token
+
+#include <Wire.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_SSD1306.h>
+#include <BlynkSimpleEsp32.h>
+
+// Blynk credentials
+char auth[] = "YOUR_BLYNK_AUTH_TOKEN";  // Replace with your token
+char ssid[] = "YOUR_WIFI_SSID";         // Replace with your Wi-Fi SSID
+char pass[] = "YOUR_WIFI_PASSWORD";     // Replace with your Wi-Fi password
+
+// OLED display settings
+#define SCREEN_WIDTH 128
+#define SCREEN_HEIGHT 64
+#define OLED_RESET -1
+Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
+
+// Sound sensor and LED pins
+#define SENSOR_PIN 35
+#define PIN_QUIET 33
+#define PIN_MODERATE 25
+#define PIN_LOUD 26
+
+const int sampleWindow = 50;  // 50 ms sampling window
+unsigned int sample;
+
+void setup() {
+  pinMode(SENSOR_PIN, INPUT);
+  pinMode(PIN_QUIET, OUTPUT);
+  pinMode(PIN_MODERATE, OUTPUT);
+  pinMode(PIN_LOUD, OUTPUT);
+
+  digitalWrite(PIN_QUIET, LOW);
+  digitalWrite(PIN_MODERATE, LOW);
+  digitalWrite(PIN_LOUD, LOW);
+
+  Serial.begin(115200);
+  Blynk.begin(auth, ssid, pass);
+
+  if (!display.begin(SSD1306_SWITCHCAPVCC, 0x3C)) {
+    Serial.println(F("SSD1306 allocation failed"));
+    for (;;);
+  }
+
+  display.clearDisplay();
+  display.setTextColor(WHITE);
+  display.display();
+}
+
+void loop() {
+  Blynk.run();
+
+  unsigned long startMillis = millis();
+  float peakToPeak = 0;
+  unsigned int signalMax = 0;
+  unsigned int signalMin = 1024;
+
+  while (millis() - startMillis < sampleWindow) {
+    sample = analogRead(SENSOR_PIN);
+    if (sample < 1024) {
+      if (sample > signalMax) signalMax = sample;
+      if (sample < signalMin) signalMin = sample;
+    }
+  }
+
+  peakToPeak = signalMax - signalMin;
+  int db = map(peakToPeak, 0, 900, 49, 90);  // Adjust range as needed
+
+  Serial.print("Loudness: ");
+  Serial.print(db);
+  Serial.println(" dB");
+
+  Blynk.virtualWrite(V0, db);
+
+  // Control LEDs and prepare level text
+  String levelText;
+  if (db < 60) {
+    digitalWrite(PIN_QUIET, HIGH);
+    digitalWrite(PIN_MODERATE, LOW);
+    digitalWrite(PIN_LOUD, LOW);
+    levelText = "Quiet";
+  } else if (db < 75) {
+    digitalWrite(PIN_QUIET, LOW);
+    digitalWrite(PIN_MODERATE, HIGH);
+    digitalWrite(PIN_LOUD, LOW);
+    levelText = "Moderate";
+  } else {
+    digitalWrite(PIN_QUIET, LOW);
+    digitalWrite(PIN_MODERATE, LOW);
+    digitalWrite(PIN_LOUD, HIGH);
+    levelText = "Loud";
+  }
+
+  // Display values on OLED
+  display.clearDisplay();
+  display.setTextSize(1);
+  display.setCursor(0, 0);
+  display.print("Loudness:");
+
+  display.setTextSize(2);
+  display.setCursor(0, 10);
+  display.print(db);
+  display.print(" dB");
+
+  display.setTextSize(1);
+  display.setCursor(0, 40);
+  display.print("Level: ");
+  display.print(levelText);
+
+  // Loudness Bar
+  int barWidth = map(db, 49, 90, 0, SCREEN_WIDTH);
+  int barHeight = 10;
+  int barX = 0;
+  int barY = 50;
+
+  display.drawRect(barX, barY, SCREEN_WIDTH, barHeight, WHITE);
+  display.fillRect(barX, barY, barWidth, barHeight, WHITE);
+
+  display.display();
+}
